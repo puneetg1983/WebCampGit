@@ -34,6 +34,14 @@ namespace demomvp
 
         protected void Application_BeginRequest(object sender, EventArgs e)
         {
+            var httpApp = (HttpApplication)sender;
+            if (!IsCanonicalPath(httpApp.Request.Path))
+            {
+                httpApp.Response.StatusCode = 404;
+                httpApp.CompleteRequest();
+                return;
+            }
+
             if (bool.TryParse(WebConfigurationManager.AppSettings["FAIL_ON_STARTUP"], out bool failOnStartup))
             {
                 if (failOnStartup 
@@ -66,6 +74,40 @@ namespace demomvp
                     httpApplication.CompleteRequest();
                 }
             }
+        }
+
+        // Rejects paths that Windows would silently normalize (e.g. "..", trailing dots/spaces,
+        // over-long segments), preventing attacker-controlled aliases from reaching real files.
+        internal static bool IsCanonicalPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return true;
+            }
+
+            if (path.Length > 260 || path.IndexOfAny(new[] { '\\', ':', '*', '?', '"', '<', '>', '|', '\0' }) >= 0)
+            {
+                return false;
+            }
+
+            foreach (var segment in path.Split('/'))
+            {
+                if (segment.Length == 0)
+                {
+                    continue;
+                }
+
+                if (segment.Length > 128
+                    || segment == "." || segment.Contains("..")
+                    || segment.EndsWith(".", StringComparison.Ordinal)
+                    || char.IsWhiteSpace(segment[segment.Length - 1])
+                    || char.IsWhiteSpace(segment[0]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         protected void Application_AuthenticateRequest(object sender, EventArgs e)
